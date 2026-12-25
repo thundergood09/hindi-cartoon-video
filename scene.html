@@ -1,332 +1,232 @@
 
-<!DOCTYPE html>
-<html lang="hi">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>2D Anime Cartoon</title>
-<style>
-*{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10243a}
-canvas{display:block;width:100%;height:100%}
-</style>
-</head>
-<body>
-<canvas id="screen" width="480" height="854"></canvas>
-<script>
-"use strict";
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
 
-const canvas=document.getElementById("screen");
-const ctx=canvas.getContext("2d");
-const W=480,H=854;
-const FPS=30;
-const DURATION=179;
+const WIDTH = 480;
+const HEIGHT = 854;
+const FPS = 30;
+const DURATION = 179;
+const TOTAL_FRAMES = FPS * DURATION;
 
-const art=new Image();
-art.src="colour.png";
+const ROOT = process.cwd();
+const OUTPUT_DIR = path.join(ROOT, "output");
+const FRAME_DIR = path.join(OUTPUT_DIR, "frames");
+const OUTPUT_VIDEO = path.join(OUTPUT_DIR, "hindi-cartoon-video.mp4");
 
-const sprites=[
- {name:"Red Boy",x:0,w:116,y:30,h:330},
- {name:"White Girl",x:116,w:126,y:30,h:330},
- {name:"Black Girl",x:242,w:112,y:30,h:330},
- {name:"Blond Boy",x:354,w:108,y:30,h:330},
- {name:"Old Man",x:462,w:106,y:30,h:330}
-];
-
-const characters=[];
-let ready=false;
-
-function makeSprite(index){
- const s=sprites[index];
- const c=document.createElement("canvas");
- c.width=s.w*2;
- c.height=s.h*2;
- const g=c.getContext("2d",{willReadFrequently:true});
-
- g.drawImage(art,s.x,s.y,s.w,s.h,0,0,c.width,c.height);
-
- const im=g.getImageData(0,0,c.width,c.height);
- const p=im.data;
-
- // Remove only near-white background pixels.
- for(let i=0;i<p.length;i+=4){
-  const r=p[i],gg=p[i+1],b=p[i+2];
-  if(r>249&&gg>249&&b>249)p[i+3]=0;
- }
- g.putImageData(im,0,0);
- return c;
+function prepareFolders() {
+  fs.mkdirSync(FRAME_DIR, { recursive: true });
 }
 
-art.onload=()=>{
- for(let i=0;i<5;i++)characters.push(makeSprite(i));
- ready=true;
- renderAt(0);
-};
+function startLocalServer() {
+  const allowedFiles = {
+    "/": "scene.html",
+    "/scene.html": "scene.html",
+    "/colour.png": "colour.png"
+  };
 
-art.onerror=()=>{
- console.error("colour.png not found");
-};
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    const filename = allowedFiles[pathname];
 
-function gradient(y1,y2,a,b){
- const g=ctx.createLinearGradient(0,y1,0,y2);
- g.addColorStop(0,a);
- g.addColorStop(1,b);
- return g;
+    if (!filename) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+
+    const filePath = path.join(ROOT, filename);
+
+    fs.readFile(filePath, (error, data) => {
+      if (error) {
+        res.writeHead(404);
+        res.end("File not found: " + filename);
+        return;
+      }
+
+      const contentType = filename.endsWith(".png")
+        ? "image/png"
+        : "text/html; charset=utf-8";
+
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store"
+      });
+
+      res.end(data);
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      console.log("Local server started:", address.port);
+
+      resolve({
+        server,
+        url: `http://127.0.0.1:${address.port}/scene.html`
+      });
+    });
+  });
 }
 
-function ellipse(x,y,rx,ry,color){
- ctx.fillStyle=color;
- ctx.beginPath();
- ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
- ctx.fill();
+function closeServer(server) {
+  return new Promise((resolve, reject) => {
+    server.close(error => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
 }
 
-function line(x,y,x2,y2,color,width=2){
- ctx.strokeStyle=color;
- ctx.lineWidth=width;
- ctx.lineCap="round";
- ctx.beginPath();
- ctx.moveTo(x,y);
- ctx.lineTo(x2,y2);
- ctx.stroke();
+function encodeVideo() {
+  return new Promise((resolve, reject) => {
+    const ffmpeg = spawn("ffmpeg", [
+      "-y",
+      "-framerate", String(FPS),
+      "-i", path.join(FRAME_DIR, "frame-%06d.png"),
+      "-c:v", "libx264",
+      "-preset", "medium",
+      "-crf", "18",
+      "-pix_fmt", "yuv420p",
+      "-movflags", "+faststart",
+      OUTPUT_VIDEO
+    ], { stdio: "inherit" });
+
+    ffmpeg.on("error", reject);
+
+    ffmpeg.on("close", code => {
+      if (code === 0) resolve();
+      else reject(new Error(`FFmpeg failed: ${code}`));
+    });
+  });
 }
 
-function polygon(points,color){
- ctx.fillStyle=color;
- ctx.beginPath();
- ctx.moveTo(points[0][0],points[0][1]);
- for(let i=1;i<points.length;i++)
-  ctx.lineTo(points[i][0],points[i][1]);
- ctx.closePath();
- ctx.fill();
-}
+async function main() {
+  prepareFolders();
 
-function round(x,y,w,h,r,color){
- ctx.fillStyle=color;
- ctx.beginPath();
- ctx.roundRect(x,y,w,h,r);
- ctx.fill();
-}
-
-function background(t){
- // Sky
- ctx.fillStyle=gradient(0,520,"#54b7f0","#d5edfa");
- ctx.fillRect(0,0,W,H);
-
- // Sun
- ellipse(72,100,40,40,"#fff0b1");
- ctx.globalAlpha=.2;
- ellipse(72,100,57,57,"#fff");
- ctx.globalAlpha=1;
-
- // Clouds
- for(let i=0;i<4;i++){
-  let x=((i*155+t*3)%570)-50;
-  ellipse(x,95+i%2*45,36,15,"#fff");
-  ellipse(x+25,85+i%2*45,29,20,"#fff");
-  ellipse(x+48,98+i%2*45,34,14,"#f9fdff");
- }
-
- // Mansion
- round(210,145,310,300,3,"#eee7d7");
- polygon([[190,150],[350,58],[510,143]],"#34435d");
- polygon([[205,149],[350,75],[495,149]],"#50627c");
-
- // Mansion windows
- for(let i=0;i<3;i++){
-  const x=235+i*85;
-  round(x,188,55,88,3,"#273e5d");
-  round(x+4,192,47,80,2,"#9ed3ec");
-  line(x+27,193,x+27,272,"#f4f0e8",3);
-  line(x+4,230,x+51,230,"#f4f0e8",3);
- }
- // Main door
- round(332,320,67,125,4,"#60483d");
- round(340,328,51,109,3,"#92715c");
- ellipse(380,384,3,3,"#f6d48a");
-
- // Balcony
- line(215,304,510,304,"#42536a",5);
- for(let x=220;x<510;x+=17)
-  line(x,274,x,304,"#42536a",3);
-
- // Trees
- for(let i=0;i<7;i++){
-  const x=i*85-30;
-  round(x,285,15,185,4,"#79513b");
-  for(let j=0;j<5;j++){
-   ellipse(x-20+j*15,260-j%2*22,33,39,
-    ["#26734a","#348c51","#459b58"][j%3]);
+  for (const file of ["scene.html", "colour.png"]) {
+    if (!fs.existsSync(path.join(ROOT, file))) {
+      throw new Error(`${file} missing from repository root`);
+    }
   }
- }
 
- // Garden
- ctx.fillStyle=gradient(420,854,"#80c95e","#246b3d");
- ctx.fillRect(0,420,W,434);
+  console.log("Starting 2D animation renderer...");
 
- // Flower patches
- for(let i=0;i<45;i++){
-  const x=(i*73)%480;
-  const y=438+(i*39)%100;
-  ellipse(x,y,4,5,i%2?"#fff1b0":"#f7a8cf");
-  ellipse(x+4,y+2,3,4,"#fff");
- }
+  const local = await startLocalServer();
 
- // Pond bank
- polygon([[0,570],[90,535],[185,557],[290,530],
- [380,548],[480,523],[480,854],[0,854]],"#176d4c");
+  let browser;
 
- // Water
- ctx.fillStyle=gradient(580,854,"#48c6dd","#075b8b");
- ctx.fillRect(0,585,W,269);
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage"
+      ]
+    });
 
- // Rocks
- for(let i=0;i<18;i++){
-  let x=i*29-5;
-  ellipse(x,580+Math.sin(i)*8,17,11,
-   i%2?"#b4a99b":"#827e76");
- }
-}
+    const page = await browser.newPage({
+      viewport: {
+        width: WIDTH,
+        height: HEIGHT
+      },
+      deviceScaleFactor: 1
+    });
 
-function flowers(t){
- for(let i=0;i<5;i++){
-  let x=(i*113+Math.sin(t*.3+i)*8)%480;
-  let y=620+i*43;
-  for(let j=0;j<5;j++){
-   let a=j*Math.PI*2/5;
-   ellipse(x+Math.cos(a)*8,y+Math.sin(a)*5,
-    7,5,"#ffb9df");
+    page.on("pageerror", error => {
+      console.error("Browser error:", error.message);
+    });
+
+    page.on("console", message => {
+      if (message.type() === "error") {
+        console.error("Browser console:", message.text());
+      }
+    });
+
+    await page.goto(local.url, {
+      waitUntil: "load",
+      timeout: 30000
+    });
+
+    await page.waitForFunction(() => {
+      const imageResource = performance
+        .getEntriesByType("resource")
+        .find(entry =>
+          new URL(entry.name).pathname.endsWith("/colour.png")
+        );
+
+      return (
+        typeof window.renderAt === "function" &&
+        imageResource &&
+        imageResource.responseEnd > 0
+      );
+    }, { timeout: 30000 });
+
+    await page.waitForTimeout(1000);
+
+    // Confirm the canvas can be read without a security error.
+    const canvasCheck = await page.evaluate(() => {
+      const canvas = document.getElementById("screen");
+      const context = canvas.getContext("2d");
+
+      try {
+        context.getImageData(0, 0, 1, 1);
+        return true;
+      } catch (error) {
+        return error.message;
+      }
+    });
+
+    if (canvasCheck !== true) {
+      throw new Error("Canvas security check failed: " + canvasCheck);
+    }
+
+    console.log("Artwork loaded. Canvas security check passed.");
+    console.log(`Rendering ${TOTAL_FRAMES} frames...`);
+
+    for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
+      const time = frame / FPS;
+
+      await page.evaluate(t => {
+        window.renderAt(t);
+      }, time);
+
+      await page.screenshot({
+        path: path.join(
+          FRAME_DIR,
+          `frame-${String(frame).padStart(6, "0")}.png`
+        ),
+        type: "png"
+      });
+
+      if (frame % 150 === 0) {
+        console.log(`Progress: ${frame}/${TOTAL_FRAMES}`);
+      }
+    }
+
+    console.log("All frames rendered.");
+
+  } finally {
+    if (browser) {
+      await browser.close();
+    }
+
+    await closeServer(local.server);
   }
-  ellipse(x,y,4,4,"#ffed9d");
- }
+
+  console.log("Encoding MP4...");
+  await encodeVideo();
+
+  console.log("SUCCESS:", OUTPUT_VIDEO);
 }
 
-function water(t){
- for(let i=0;i<25;i++){
-  const x=(i*83+t*12)%510-15;
-  const y=610+(i*37)%235;
-  ctx.globalAlpha=.25;
-  ctx.strokeStyle="#d9ffff";
-  ctx.lineWidth=2;
-  ctx.beginPath();
-  ctx.ellipse(x,y,15+Math.sin(t+i)*5,3,0,0,Math.PI*2);
-  ctx.stroke();
- }
- ctx.globalAlpha=1;
-}
-
-function drawCharacter(index,x,y,height,t,opts={}){
- if(!ready||!characters[index])return;
-
- const sprite=characters[index];
- const ratio=sprite.width/sprite.height;
- const width=height*ratio;
-
- const bob=Math.sin(t*2.8+index*1.7)*2.3;
- const sway=Math.sin(t*1.5+index)*.018;
- const scale=opts.scale||1;
-
- ctx.save();
- ctx.translate(x,y+bob);
- ctx.rotate(sway);
- ctx.scale(scale,1);
- 
- // Ground shadow
- ctx.globalAlpha=.25;
- ellipse(0,0,width*.34,8,"#153d37");
- ctx.globalAlpha=1;
-
- ctx.drawImage(sprite,-width/2,-height,width,height);
- ctx.restore();
-}
-
-function caption(text,t){
- round(20,741,440,76,14,"#142235");
- round(23,744,434,70,11,"#263a51");
- ctx.fillStyle="#fff";
- ctx.textAlign="center";
- ctx.textBaseline="middle";
- ctx.font="bold 23px Arial";
- ctx.fillText(text,240,780);
-}
-
-function sceneTitle(text){
- ctx.fillStyle="rgba(14,35,52,.75)";
- ctx.beginPath();
- ctx.roundRect(22,26,250,40,10);
- ctx.fill();
- ctx.fillStyle="#fff";
- ctx.font="bold 18px Arial";
- ctx.textAlign="left";
- ctx.fillText(text,38,52);
-}
-
-function progress(t){
- round(18,15,444,5,3,"#71889b");
- round(18,15,444*Math.min(t/DURATION,1),5,3,"#ffe28b");
-}
-
-function renderAt(t){
- t=Math.max(0,Math.min(t,DURATION));
- ctx.clearRect(0,0,W,H);
-
- background(t);
-
- const phase=t<36?0:t<75?1:t<110?2:t<145?3:4;
-
- // Water and garden details
- water(t);
- flowers(t);
-
- if(phase===0){
-  sceneTitle("THE POND");
-  drawCharacter(0,95,590,245,t);
-  drawCharacter(1,235,590,245,t);
-  drawCharacter(2,375,590,245,t);
-  drawCharacter(3,315,440,205,t);
-  drawCharacter(4,435,450,200,t);
-  caption("यह जगह कितनी खूबसूरत है!",t);
- }
-
- if(phase===1){
-  sceneTitle("A FUN DAY");
-  drawCharacter(0,95,590,250,t,{scale:1.02});
-  drawCharacter(1,240,590,250,t);
-  drawCharacter(2,385,590,250,t);
-  caption("चलो पानी के पास चलते हैं!",t);
- }
-
- if(phase===2){
-  sceneTitle("A SURPRISE");
-  drawCharacter(0,105,590,255,t);
-  drawCharacter(3,265,590,260,t);
-  drawCharacter(4,395,590,260,t);
-  caption("रुको! वहाँ कौन है?",t);
- }
-
- if(phase===3){
-  sceneTitle("THE REACTION");
-  drawCharacter(0,90,590,260,t);
-  drawCharacter(1,240,590,260,t);
-  drawCharacter(2,390,590,260,t);
-  caption("अरे! ये क्या हो गया?",t);
- }
-
- if(phase===4){
-  sceneTitle("TO BE CONTINUED");
-  drawCharacter(0,85,590,245,t);
-  drawCharacter(1,190,590,245,t);
-  drawCharacter(2,295,590,245,t);
-  drawCharacter(3,390,590,245,t);
-  drawCharacter(4,455,590,230,t);
-  caption("अब आगे क्या होगा?",t);
- }
-
- progress(t);
-}
-
-window.renderAt=renderAt;
-window.renderAt(0);
-</script>
-</body>
-</html>
+main().catch(error => {
+  console.error("RENDER ERROR:", error);
+  process.exit(1);
+});
