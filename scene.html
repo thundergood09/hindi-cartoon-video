@@ -1,0 +1,155 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hindi Cartoon Scene</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#171b2b}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="screen" width="480" height="854"></canvas>
+<script>
+const canvas=document.getElementById("screen");
+const ctx=canvas.getContext("2d");
+const W=480,H=854;
+
+function rect(x,y,w,h,r,c){
+ ctx.fillStyle=c;ctx.beginPath();
+ ctx.roundRect(x,y,w,h,r);ctx.fill();
+}
+function oval(x,y,rx,ry,c){
+ ctx.fillStyle=c;ctx.beginPath();
+ ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();
+}
+function line(x,y,a,b,c,w=3){
+ ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap="round";
+ ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke();
+}
+function label(s,x,y,size,c="#fff"){
+ ctx.fillStyle=c;ctx.font=`bold ${size}px Arial`;
+ ctx.textAlign="center";ctx.fillText(s,x,y);
+}
+function background(){
+ const g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,"#b9d9ec");g.addColorStop(1,"#f0d8bd");
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+
+ rect(0,0,480,575,0,"#ead4b9");
+ rect(22,65,130,175,5,"#795e50");
+ rect(29,72,116,161,3,"#a9d9ec");
+ line(87,72,87,233,"#795e50",6);
+ line(29,151,145,151,"#795e50",6);
+ rect(14,60,15,190,5,"#c45d56");
+ rect(145,60,15,190,5,"#c45d56");
+
+ rect(310,65,115,120,5,"#74584b");
+ rect(318,73,99,104,2,"#d8e9d0");
+ oval(367,120,27,27,"#edc16e");
+ line(330,153,398,153,"#64876b",8);
+
+ ctx.fillStyle="#a97654";ctx.fillRect(0,575,W,279);
+ for(let x=0;x<W;x+=60)line(x,575,x-35,854,"#986a4c",2);
+ rect(65,680,350,135,18,"#b94f4a");
+ rect(80,695,320,105,12,"#d88c70");
+}
+function sofa(){
+ rect(48,420,384,165,22,"#527b87");
+ rect(35,390,410,95,25,"#6796a0");
+ rect(55,470,370,100,15,"#426c7a");
+ rect(80,415,105,65,14,"#e9b47a");
+ rect(275,415,105,65,14,"#d58a75");
+ rect(70,555,25,40,8,"#654b43");
+ rect(385,555,25,40,8,"#654b43");
+}
+function character(x,y,s,shirt,skin,hair,face,t){
+ ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+ const breath=Math.sin(t*2.4)*2;
+
+ rect(-37,145,29,85,10,"#26354b");
+ rect(8,145,29,85,10,"#26354b");
+ rect(-44,216,45,17,8,"#272a32");
+ rect(4,216,45,17,8,"#272a32");
+ rect(-52,48+breath,104,115,19,shirt);
+ rect(-13,25,26,37,8,skin);
+ oval(0,0,49,58,skin);
+ oval(-48,2,10,15,skin);oval(48,2,10,15,skin);
+
+ ctx.fillStyle=hair;ctx.beginPath();
+ ctx.moveTo(-48,-15);
+ ctx.quadraticCurveTo(-53,-65,-10,-62);
+ ctx.quadraticCurveTo(38,-76,49,-22);
+ ctx.lineTo(36,-31);ctx.lineTo(22,-47);
+ ctx.lineTo(6,-30);ctx.lineTo(-8,-48);
+ ctx.lineTo(-30,-27);ctx.closePath();ctx.fill();
+
+ oval(-17,-2,5,7,"#25252b");
+ oval(17,-2,5,7,"#25252b");
+ line(-25,-17,-10,-19,hair,4);
+ line(10,-19,25,-17,hair,4);
+
+ if(face==="angry"){
+  line(-24,-15,-10,-22,hair,4);
+  line(10,-22,24,-15,hair,4);
+  line(-9,24,9,24,"#713d39",3);
+ }else if(face==="happy"){
+  ctx.strokeStyle="#713d39";ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(0,12,13,.1,Math.PI-.1);ctx.stroke();
+ }else line(-8,22,8,22,"#713d39",3);
+
+ line(-48,70,-76,125,skin,17);
+ line(48,70,76,125,skin,17);
+ oval(-77,127,11,11,skin);oval(77,127,11,11,skin);
+ ctx.restore();
+}
+function phone(x,y,t){
+ ctx.save();ctx.translate(x,y);ctx.rotate(Math.sin(t*1.5)*.06);
+ rect(-25,-45,50,90,8,"#20242e");
+ rect(-21,-38,42,72,4,"#9bd8ec");
+ oval(0,39,3,3,"#aaa");ctx.restore();
+}
+function paper(x,y){
+ rect(x,y,115,150,4,"#fffdf2");
+ label("HISAB",x+57,y+23,14,"#343434");
+ for(let i=0;i<5;i++)
+  line(x+15,y+43+i*19,x+100,y+43+i*19,"#b5b5b5",2);
+ label("₹ 500",x+58,y+137,13,"#3e754c");
+}
+function drawScene(t){
+ ctx.clearRect(0,0,W,H);
+ background();sofa();
+
+ character(165,350,.95,"#d65d50","#e9ad85","#29252a",
+  t>65&&t<110?"angry":"normal",t);
+ character(320,350,.95,"#397eaa","#bd815f","#201d20",
+  t>110?"happy":"normal",t);
+
+ if(t>=20&&t<40)paper(180,620);
+ if(t>=40&&t<65)phone(240,650,t);
+ if(t>=110&&t<140)paper(180,620);
+
+ // Character dialogue / scene labels
+ if(t>=65&&t<110){
+  rect(30,735,420,65,12,"#292d39");
+  label("क्या हुआ?",240,777,25);
+ }
+ if(t>=140){
+  rect(30,735,420,65,12,"#292d39");
+  label("आगे क्या होगा?",240,777,23);
+ }
+
+ // Small scene time indicator
+ rect(20,20,440,5,3,"#777");
+ rect(20,20,440*Math.min(t/179,1),5,3,"#e4a64d");
+}
+window.renderAt=function(t){
+ drawScene(Math.max(0,Math.min(t,179)));
+};
+window.renderAt(0);
+</script>
+</body>
+</html>
