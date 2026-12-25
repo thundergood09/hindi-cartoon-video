@@ -48,16 +48,14 @@ async function main() {
   prepareFolders();
 
   if (!fs.existsSync("scene.html")) {
-    throw new Error(
-      "scene.html missing. Create scene.html before rendering."
-    );
+    throw new Error("scene.html missing");
   }
 
-  console.log("Hindi cartoon rendering started");
-  console.log(`Resolution: ${WIDTH}x${HEIGHT}`);
-  console.log(`FPS: ${FPS}`);
-  console.log(`Duration: ${DURATION}s`);
-  console.log(`Frames: ${TOTAL_FRAMES}`);
+  if (!fs.existsSync("colour.png")) {
+    throw new Error("colour.png missing from repository root");
+  }
+
+  console.log("Starting 2D animation renderer...");
 
   const browser = await chromium.launch({
     headless: true,
@@ -76,6 +74,10 @@ async function main() {
       deviceScaleFactor: 1
     });
 
+    page.on("pageerror", error => {
+      console.error("Browser error:", error.message);
+    });
+
     await page.goto(
       `file://${path.resolve("scene.html")}`,
       { waitUntil: "load" }
@@ -85,6 +87,22 @@ async function main() {
       () => typeof window.renderAt === "function",
       { timeout: 30000 }
     );
+
+    // Wait for the character artwork image.
+    await page.waitForFunction(() => {
+      return performance
+        .getEntriesByType("resource")
+        .some(entry =>
+          entry.name.endsWith("/colour.png") &&
+          entry.responseEnd > 0
+        );
+    }, { timeout: 30000 });
+
+    // Allow image processing and canvas preparation.
+    await page.waitForTimeout(1000);
+
+    console.log("Character artwork loaded.");
+    console.log(`Rendering ${TOTAL_FRAMES} frames...`);
 
     for (let frame = 0; frame < TOTAL_FRAMES; frame++) {
       const time = frame / FPS;
@@ -103,18 +121,21 @@ async function main() {
 
       if (frame % 150 === 0) {
         console.log(
-          `Progress: ${frame}/${TOTAL_FRAMES} frames`
+          `Progress: ${frame}/${TOTAL_FRAMES}`
         );
       }
     }
+
+    console.log("All frames rendered.");
+
   } finally {
     await browser.close();
   }
 
-  console.log("Frames completed. Encoding MP4...");
+  console.log("Encoding MP4...");
   await encodeVideo();
 
-  console.log(`SUCCESS: ${OUTPUT_VIDEO}`);
+  console.log("SUCCESS:", OUTPUT_VIDEO);
 }
 
 main().catch(error => {
